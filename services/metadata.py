@@ -116,8 +116,8 @@ def _docker_cmd(host_root: str, container_workdir: str, network: str = "bridge")
     return [
         "docker", "run", "--rm",
         "--network", network,
-        "--memory", "2g",
-        "--cpus", "2",
+        "--memory", os.getenv("SANDBOX_MEMORY", "2g"),
+        "--cpus", os.getenv("SANDBOX_CPUS", "2"),
         "-v", host_root + ":/project",
         "-v", MAVEN_CACHE_VOLUME + ":/home/imptuser/.m2",
         "-w", container_workdir,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 from pathlib import Path
 from typing import List, Optional
@@ -630,8 +631,8 @@ class StrykerAdapter:
         cmd = [
             "docker", "run", "--rm",
             "--network", network,
-            "--memory", "2g",
-            "--cpus", "2",
+            "--memory", os.getenv("SANDBOX_MEMORY", "2g"),
+            "--cpus", os.getenv("SANDBOX_CPUS", "2"),
         ]
         if user:
             cmd += ["--user", user]
@@ -759,8 +760,8 @@ class StrykerAdapter:
         cmd = [
             "docker", "run", "--rm",
             "--network", network,
-            "--memory", "2g",
-            "--cpus", "2",
+            "--memory", os.getenv("SANDBOX_MEMORY", "2g"),
+            "--cpus", os.getenv("SANDBOX_CPUS", "2"),
         ]
         if user:
             cmd += ["--user", user]

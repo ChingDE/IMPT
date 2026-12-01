@@ -1,6 +1,7 @@
 """adapters/pit_adapter.py — PIT mutation testing adapter for Java projects."""
 from __future__ import annotations
 import logging
+import os
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -218,8 +219,8 @@ class PITAdapter:
         return [
             "docker", "run", "--rm",
             "--network", network,
-            "--memory", "2g",
-            "--cpus", "2",
+            "--memory", os.getenv("SANDBOX_MEMORY", "2g"),
+            "--cpus", os.getenv("SANDBOX_CPUS", "2"),
             "-v", f"{host_path}:/project",
             "-v", "impt-maven-cache:/home/imptuser/.m2",
             "-w", workdir,

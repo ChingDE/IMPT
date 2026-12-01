@@ -21,3 +21,6 @@ IMPT_Chapter4_Data.json
 nohup.out
 FETCH_HEAD
 *.log
+
+*.env
+impt_uploads.tgz

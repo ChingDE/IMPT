@@ -2,7 +2,7 @@ FROM eclipse-temurin:17-jdk-jammy
 
 # Maven
 RUN apt-get update && apt-get install -y curl unzip git && \
-    curl -fsSL https://downloads.apache.org/maven/maven-3/3.9.6/binaries/apache-maven-3.9.6-bin.tar.gz | \
+    curl -fsSL https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz | \
     tar -xz -C /opt && \
     ln -s /opt/apache-maven-3.9.6/bin/mvn /usr/local/bin/mvn
 
