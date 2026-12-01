@@ -90,7 +90,15 @@ class UserOut(BaseModel):
     must_change_password: bool = False
     last_login_at: Optional[datetime] = None
     created_at: datetime
+    # FR133 — notification preferences
+    notif_session_complete: bool = True
+    notif_security_alerts: bool = True
     model_config = {"from_attributes": True}
+
+
+class AdminCredentialsOut(UserOut):
+    # New sign-in token: changing the password invalidates the old one.
+    access_token: Optional[str] = None
 
 
 class TokenOut(BaseModel):
@@ -109,6 +117,9 @@ class ProfileUpdate(BaseModel):
     first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     last_name: Optional[str]  = Field(default=None, min_length=1, max_length=100)
     organization: Optional[str] = Field(default=None, max_length=255)
+    # FR133 — notification preferences
+    notif_session_complete: Optional[bool] = None
+    notif_security_alerts: Optional[bool] = None
 
 
 class ChangePasswordRequest(BaseModel):

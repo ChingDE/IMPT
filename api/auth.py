@@ -1,6 +1,8 @@
 """api/auth.py — JWT and password utilities."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional
@@ -38,6 +40,27 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
+def password_fingerprint(hashed_password: str) -> str:
+    """Short keyed fingerprint of the stored password hash.
+
+    Every sign-in token carries it (claim "pwv"). Changing or resetting the
+    password changes the hash, so every token issued before the change stops
+    matching and is rejected: the user is signed out on all devices.
+    """
+    return hmac.new(
+        settings.SECRET_KEY.encode(), (hashed_password or "").encode(), hashlib.sha256
+    ).hexdigest()[:16]
+
+
+def create_user_token(user) -> str:
+    """Sign-in token for a user, bound to the user's current password."""
+    return create_access_token({
+        "sub": user.id,
+        "role": user.role,
+        "pwv": password_fingerprint(user.hashed_password),
+    })
+
+
 def generate_secure_token(length: int = 64) -> str:
     """Generate a cryptographically secure URL-safe token."""
     return secrets.token_urlsafe(length)
@@ -64,6 +87,12 @@ async def get_current_user(
     repo = UserRepository(db)
     user = await repo.get_by_id(user_id)
     if not user or not user.is_active:
+        raise credentials_exception
+    # Tokens issued before the latest password change (or without the claim)
+    # are no longer valid.
+    if not hmac.compare_digest(
+        str(payload.get("pwv", "")), password_fingerprint(user.hashed_password)
+    ):
         raise credentials_exception
     return user
 

@@ -79,7 +79,10 @@ export default function Login() {
           <Alert type="warn">⚠ Your account email is not yet verified. Please check your inbox for the verification link, then log in again.</Alert>
         )}
         {reason === 'password_changed' && (
-          <Alert type="success">✓ Password changed successfully. Please log in with your new password.</Alert>
+          <Alert type="success">✓ Password changed. You've been signed out on all devices. Please log in with your new password.</Alert>
+        )}
+        {reason === 'signed_out' && (
+          <Alert type="info">You've been signed out. Your session expired, or the password was changed. Please log in again.</Alert>
         )}
         {error && <Alert type={locked ? 'error' : attempts > 0 ? 'warn' : 'error'}>{error}</Alert>}
 

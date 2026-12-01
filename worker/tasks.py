@@ -144,6 +144,8 @@ def _mark_running_sync(job_id: str, task_id: str) -> None:
 
 
 def _mark_completed_sync(job_id: str, result: dict, records: list) -> None:
+    notify = None  # (session_id, name, email, first_name) when an email is due
+    pending_notify = None
     try:
         import json
         from config.settings import get_settings
@@ -191,7 +193,7 @@ def _mark_completed_sync(job_id: str, result: dict, records: list) -> None:
             # enriches the results with the ground-truth correlation when done —
             # the user no longer waits on it to use their results. A session that
             # only has an exhaustive job completes when that job finishes.
-            conn.execute(sa.text("""
+            completed_row = conn.execute(sa.text("""
                 UPDATE test_sessions SET status='completed', completed_at=:now
                 WHERE id = (SELECT session_id FROM mutation_jobs WHERE id=:jid)
                 AND status NOT IN ('completed','failed','stopped')
@@ -201,7 +203,24 @@ def _mark_completed_sync(job_id: str, result: dict, records: list) -> None:
                     AND strategy != 'exhaustive'
                     AND status NOT IN ('COMPLETED','FAILED','CANCELLED')
                 )
-            """), {"now": datetime.utcnow(), "jid": job_id, "jid2": job_id})
+                RETURNING id
+            """), {"now": datetime.utcnow(), "jid": job_id, "jid2": job_id}).fetchone()
+
+            # FR133: this job is the one that completed the session, so look up
+            # whether its owner wants the "session complete" email.
+            # A savepoint keeps a failed lookup (for example, the column not
+            # added yet) from rolling back the job's results.
+            if completed_row:
+                try:
+                    with conn.begin_nested():
+                        pending_notify = conn.execute(sa.text("""
+                            SELECT s.id, s.name, u.email, u.first_name
+                            FROM test_sessions s JOIN users u ON u.id = s.owner_id
+                            WHERE s.id = :sid
+                              AND u.is_active AND u.is_verified AND u.notif_session_complete
+                        """), {"sid": completed_row[0]}).fetchone()
+                except Exception as ne:
+                    log.warning("Session-complete email lookup failed (non-fatal): %s", ne)
 
             # Save mutant records
             import uuid
@@ -230,6 +249,8 @@ def _mark_completed_sync(job_id: str, result: dict, records: list) -> None:
                     "kt":     (rec.get("killing_test") or "")[:500] or None,
                 })
         engine.dispose()
+        # Only once the transaction above has committed
+        notify = pending_notify
         # Update global operator kill rates from this run's results
         try:
             from adapters.factor_enricher import update_operator_stats
@@ -250,6 +271,27 @@ def _mark_completed_sync(job_id: str, result: dict, records: list) -> None:
         log.error("mark_completed failed: %s", e)
 
     log.info("Job %s completed and saved.", job_id)
+
+    if notify:
+        _send_session_complete_email(notify, result)
+
+
+def _send_session_complete_email(row, result: dict) -> None:
+    """FR133: email the owner that their session finished. Never fails the job."""
+    try:
+        from config.settings import get_settings
+        from services.email import send_session_complete_email
+        session_id, session_name, email, first_name = row
+        send_session_complete_email(
+            to=email,
+            first_name=first_name or "",
+            session_name=session_name or "Your session",
+            mutation_score=float(result.get("mutation_score") or 0.0),
+            time_saved_pct=float(result.get("time_saved_pct") or 0.0),
+            results_url=f"{get_settings().FRONTEND_URL}/results/{session_id}",
+        )
+    except Exception as e:
+        log.error("Session-complete email failed (non-fatal): %s", e)
 
 
 def _mark_failed_sync(job_id: str, error: str) -> None:

@@ -18,12 +18,12 @@ New in v2:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 
 from sqlalchemy import (
     Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
-    JSON, func, Index
+    JSON, func, Index, true
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -73,6 +73,10 @@ class User(Base):
     github_login: Mapped[Optional[str]]        = mapped_column(String(255), nullable=True)
     github_connected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # FR133 — email notification preferences (Profile & Settings)
+    notif_session_complete: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    notif_security_alerts: Mapped[bool]  = mapped_column(Boolean, default=True, server_default=true())
+
     # NFR025 — tracking
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_active_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -99,10 +103,19 @@ class User(Base):
         return f"{self.first_name} {self.last_name}".strip()
 
     @property
+    def lockout_until_utc(self) -> Optional[datetime]:
+        """lockout_until as naive UTC. PostgreSQL returns this column timezone-aware,
+        and comparing that with datetime.utcnow() raised TypeError, which made every
+        sign-in to a locked account fail with a 500 error."""
+        lu = self.lockout_until
+        if lu is not None and lu.tzinfo is not None:
+            lu = lu.astimezone(timezone.utc).replace(tzinfo=None)
+        return lu
+
+    @property
     def is_locked_out(self) -> bool:
-        if self.lockout_until and self.lockout_until > datetime.utcnow():
-            return True
-        return False
+        lu = self.lockout_until_utc
+        return bool(lu and lu > datetime.utcnow())
 
 
 # ── Email Verification Tokens ─────────────────────────────────────────────────

@@ -16,8 +16,10 @@ client.interceptors.response.use(
   err => {
     const onAuthPage = ['/login', '/admin-login', '/register'].some(p => window.location.pathname.startsWith(p));
     if (err.response?.status === 401 && !onAuthPage) {
+      // Expired, or signed out everywhere by a password change on another device
       localStorage.removeItem('impt_token');
-      window.location.href = '/login';
+      sessionStorage.removeItem('impt_token');
+      window.location.href = '/login?reason=signed_out';
     }
     if (err.response?.status === 403 && !onAuthPage) {
       // Unverified account or suspended — clear token and redirect
@@ -27,6 +29,22 @@ client.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+
+// Turn an API error into one readable sentence. FastAPI sends `detail` as a
+// string for errors the app raises, but as a list of objects when a request
+// fails validation (422); rendering that list directly crashes React.
+export function errorMessage(err, fallback = 'Something went wrong. Please try again.') {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    const msgs = detail
+      .map(d => (typeof d === 'string' ? d : d?.msg))
+      .filter(Boolean)
+      .map(m => String(m).replace(/^Value error,\s*/i, ''));
+    if (msgs.length) return [...new Set(msgs)].map(m => (/[.!?]$/.test(m) ? m : `${m}.`)).join(' ');
+  }
+  return fallback;
+}
 
 // ── Auth ──────────────────────────────────────────────────────────
 export const register = (p) => client.post('/api/auth/register', p).then(r => r.data);

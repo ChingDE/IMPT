@@ -12,16 +12,19 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import (
-    create_access_token, generate_secure_token,
+    create_user_token, generate_secure_token,
     get_current_user, hash_password, verify_password,
 )
+from api.security_alerts import (
+    alert_account_locked, alert_new_ip, alert_password_changed, is_new_sign_in_ip,
+)
 from api.schemas.schemas import (
-    AdminLoginRequest, ChangeAdminPasswordRequest,
+    AdminCredentialsOut, AdminLoginRequest, ChangeAdminPasswordRequest,
     ForgotPasswordRequest, MessageOut, ResetPasswordRequest,
     TokenOut, UserOut, UserRegister,
 )
@@ -104,6 +107,7 @@ async def register(
 @router.post("/token", response_model=TokenOut)
 async def login(
     request: Request,
+    background_tasks: BackgroundTasks,
     form: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
@@ -116,7 +120,7 @@ async def login(
 
     # FR008: Check lockout BEFORE validating password (NFR022)
     if user and user.is_locked_out:
-        remaining = int((user.lockout_until - datetime.utcnow()).total_seconds() / 60)
+        remaining = max(1, int((user.lockout_until_utc - datetime.utcnow()).total_seconds() // 60) + 1)
         raise HTTPException(
             status_code=423,
             detail=f"Account temporarily locked due to too many failed attempts. "
@@ -129,6 +133,8 @@ async def login(
             await user_repo.increment_failed_login(user)
             await db.commit()
             remaining_attempts = max(0, settings.LOGIN_MAX_ATTEMPTS - user.failed_login_attempts)
+            if remaining_attempts == 0:
+                alert_account_locked(user, ip)
             detail = (
                 f"Invalid email or password. Please try again. "
                 f"{remaining_attempts} attempt(s) remaining before temporary lockout ({settings.LOGIN_LOCKOUT_MINUTES} minutes)."
@@ -154,7 +160,10 @@ async def login(
     # Reset failed attempts on success
     await user_repo.reset_failed_login(user)
 
-    token = create_access_token({"sub": user.id, "role": user.role})
+    token = create_user_token(user)
+
+    # FR133: check before this sign-in is logged, so it isn't compared with itself
+    new_ip = await is_new_sign_in_ip(db, user, ip)
 
     await audit_repo.log(
         category="AUTH", action="login",
@@ -162,6 +171,9 @@ async def login(
         user_id=user.id, ip_address=ip,
     )
     await db.commit()
+
+    if new_ip:
+        alert_new_ip(background_tasks, user, ip)
 
     return TokenOut(access_token=token, token_type="bearer", user=UserOut.model_validate(user))
 
@@ -196,7 +208,7 @@ async def admin_login(
         raise HTTPException(status_code=403, detail="Account is deactivated.")
 
     await user_repo.reset_failed_login(user)
-    token = create_access_token({"sub": user.id, "role": user.role})
+    token = create_user_token(user)
 
     await audit_repo.log(
         category="AUTH", action="admin_login",
@@ -210,7 +222,7 @@ async def admin_login(
 
 # ── Admin first-login password change ─────────────────────────────────────────
 
-@router.post("/change-admin-credentials", response_model=UserOut)
+@router.post("/change-admin-credentials", response_model=AdminCredentialsOut)
 async def change_admin_credentials(
     payload: ChangeAdminPasswordRequest,
     request: Request,
@@ -246,7 +258,10 @@ async def change_admin_credentials(
         user_id=current_user.id, ip_address=_client_ip(request),
     )
     await db.commit()
-    return updated
+    # The password changed, so the old token no longer works; hand the admin a new one.
+    out = AdminCredentialsOut.model_validate(updated)
+    out.access_token = create_user_token(updated)
+    return out
 
 
 # ── Email verification ─────────────────────────────────────────────────────────
@@ -378,6 +393,8 @@ async def forgot_password(
 @router.post("/reset-password", response_model=MessageOut)
 async def reset_password(
     payload: ResetPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """FR034–FR039: Reset password using token from email."""
@@ -408,9 +425,14 @@ async def reset_password(
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
-    await user_repo.update(user, hashed_password=hash_password(payload.new_password))
+    # Changing the hash also signs the user out on every device (see api/auth.py).
+    # A reset also unlocks the account, as the lockout message promises.
+    await user_repo.update(user, hashed_password=hash_password(payload.new_password),
+                           failed_login_attempts=0, lockout_until=None)
     await reset_repo.mark_used(token_obj)
     await db.commit()
+
+    alert_password_changed(background_tasks, user, _client_ip(request), via_reset=True)
 
     return MessageOut(
         message="Password reset successful! You can now log in with your new password."

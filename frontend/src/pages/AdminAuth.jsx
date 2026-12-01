@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { adminLogin } from '../api/client';
+import { adminLogin, errorMessage } from '../api/client';
 import { Alert, AuthAside } from '../components/UI';
 
 export function AdminLogin() {
@@ -88,11 +88,17 @@ export function AdminFirstLogin() {
     setLoading(true); setError('');
     try {
       const { changeAdminCreds } = await import('../api/client');
-      const data = await changeAdminCreds({ new_username: form.new_username, new_password: form.new_password, new_email: form.new_email });
+      const { access_token, ...data } = await changeAdminCreds({ new_username: form.new_username, new_password: form.new_password, new_email: form.new_email });
+      // The password changed, so the old token was revoked; keep the new one
+      // wherever the old one was stored ("keep me signed in" or not).
+      if (access_token) {
+        const store = localStorage.getItem('impt_token') ? localStorage : sessionStorage;
+        store.setItem('impt_token', access_token);
+      }
       if (setUser) setUser(data);
       nav('/admin');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to update credentials. Please try again.');
+      setError(errorMessage(err, 'Failed to update credentials. Please try again.'));
     } finally {
       setLoading(false);
     }

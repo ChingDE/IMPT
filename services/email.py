@@ -15,6 +15,7 @@ No new dependencies: uses httpx (already in requirements).
 from __future__ import annotations
 
 import base64
+import html as _html
 import logging
 import time
 from email.mime.multipart import MIMEMultipart
@@ -217,7 +218,9 @@ def send_session_complete_email(
     time_saved_pct: float,
     results_url: str,
 ) -> bool:
-    """Optional — notify user when a long mutation testing job completes."""
+    """FR133 — notify the user when a testing session completes (if they opted in)."""
+    first_name = _html.escape(first_name or "")
+    session_name = _html.escape(session_name or "")
     score_color = "#16A34A" if mutation_score >= 0.85 else "#D97706" if mutation_score >= 0.70 else "#DC2626"
     content = f"""
     <h2 style="color:#111827;font-size:20px;margin:0 0 16px;">
@@ -251,7 +254,63 @@ def send_session_complete_email(
       </a>
     </div>
     """
-    return _send(to, f"Results ready: {session_name}", _base_template(content))
+    return _send(to, f"Results ready: {_html.unescape(session_name)}", _base_template(content))
+
+
+def send_security_alert(
+    to: str,
+    first_name: str,
+    subject: str,
+    headline: str,
+    details: list,
+    ip_address: Optional[str] = None,
+) -> bool:
+    """FR133 — security alert to the account owner (if they opted in).
+
+    details: plain-text sentences; they are escaped before going into the email.
+    """
+    from datetime import datetime, timezone
+    from config.settings import get_settings
+    s = get_settings()
+    when = datetime.now(timezone.utc).strftime("%B %d, %Y at %H:%M UTC")
+    reset_url = f"{s.FRONTEND_URL}/forgot-password"
+    rows = "".join(
+        f'<p style="color:#4B5563;line-height:1.6;margin:0 0 12px;">{_html.escape(d)}</p>'
+        for d in details
+    )
+    ip_row = (
+        f'<p style="color:#6B7280;font-size:13px;margin:4px 0 0;">IP address: '
+        f'{_html.escape(ip_address)}</p>' if ip_address else ""
+    )
+    content = f"""
+    <h2 style="color:#111827;font-size:20px;margin:0 0 16px;">
+      🔒 {_html.escape(headline)}
+    </h2>
+    <p style="color:#4B5563;line-height:1.6;margin:0 0 12px;">
+      Hi {_html.escape(first_name or "")},
+    </p>
+    {rows}
+    <div style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;padding:14px;margin:20px 0;">
+      <p style="color:#6B7280;font-size:13px;margin:0;">Time: {when}</p>
+      {ip_row}
+    </div>
+    <div style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:8px;padding:14px;margin:20px 0;">
+      <p style="color:#92400E;font-size:13px;margin:0;line-height:1.6;">
+        If this wasn't you, reset your password right away. Resetting it signs out every device.
+      </p>
+    </div>
+    <div style="text-align:center;margin:28px 0;">
+      <a href="{reset_url}"
+         style="background:#7C3AED;color:#fff;text-decoration:none;padding:13px 28px;
+                border-radius:8px;font-weight:600;font-size:15px;display:inline-block;">
+        Reset Password
+      </a>
+    </div>
+    <p style="color:#6B7280;font-size:12px;margin-top:16px;">
+      You can turn off security alerts in IMPT under Profile &amp; Settings → Notification Preferences.
+    </p>
+    """
+    return _send(to, subject, _base_template(content))
 
 
 def send_admin_error_alert(error_type: str, message: str, detail: str = "") -> bool:

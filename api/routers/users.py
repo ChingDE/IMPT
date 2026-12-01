@@ -1,10 +1,11 @@
 """api/routers/users.py — User profile and settings."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import get_current_user, hash_password, verify_password
+from api.security_alerts import alert_password_changed
 from api.schemas.schemas import (
     ChangePasswordRequest, MessageOut, ProfileUpdate,
     UserOut, UserStatsOut,
@@ -34,7 +35,7 @@ async def update_profile(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """FR129, FR134: Update profile information."""
+    """FR129, FR133, FR134: Update profile information and notification preferences."""
     repo = UserRepository(db)
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not updates:
@@ -48,10 +49,15 @@ async def update_profile(
 async def change_password(
     payload: ChangePasswordRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """FR130: Change password (requires current password)."""
+    """FR130: Change password (requires current password).
+
+    The new hash invalidates every existing sign-in token (api/auth.py), so the
+    user is signed out on all devices, including this one.
+    """
     if not verify_password(payload.current_password, current_user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     if payload.new_password != payload.confirm_password:
@@ -68,7 +74,8 @@ async def change_password(
         user_id=current_user.id, ip_address=ip,
     )
     await db.commit()
-    return MessageOut(message="Password changed successfully.")
+    alert_password_changed(background_tasks, current_user, ip)
+    return MessageOut(message="Password changed successfully. You have been signed out on all devices.")
 
 
 @router.delete("/me", response_model=MessageOut)
