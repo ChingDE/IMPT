@@ -196,6 +196,7 @@ Production values live in `.env` on the server, which is never committed. `.env.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub account linking |
 | `LOGIN_MAX_ATTEMPTS`, `LOGIN_LOCKOUT_MINUTES` | Account lockout after failed sign-ins |
 | `RATE_LIMIT_REQUESTS_PER_MINUTE`, `RATE_LIMIT_AUTH_PER_MINUTE` | Request limits (general, and for sign-in endpoints) |
+| `FILE_RETENTION_DAYS`, `DATA_RETENTION_YEARS` | Uploaded files are deleted this many days after they were last uploaded or tested (default `90`); accounts and security logs this many years after collection (default `5`). Both run daily from Celery beat |
 | `SANDBOX_MEMORY`, `SANDBOX_CPUS` | Memory and CPU limit for each test run (defaults `2g` and `2`) |
 | `DOCKER_GID` | The server's `docker` group ID, so the containers can start sandbox runs |
 
@@ -219,8 +220,9 @@ PYTHONPATH=. python -m pytest tests/api/ -v
 ## Team
 
 - Daniel Emile F. Ching
-- Mark Andrei K. Dais
 - Jacy Ahrone N. Laurente
 - James Lawrence C. Vicente
 
 **Adviser:** Dr. Angelo C. Arguson  
+**Course:** CS0033 — Software Engineering  
+**Term:** 3rd Term, A.Y. 2025–2026

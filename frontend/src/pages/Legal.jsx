@@ -91,10 +91,12 @@ export function PrivacyContent() {
       <P>We do not sell, rent, or share your personal data with anyone else. Data may be disclosed only if required by Philippine law or a valid court order.</P>
 
       <H>5. Data Retention</H>
+      <P>In accordance with the Data Privacy Act of 2012, personal data is retained for a maximum of five (5) years from the date of collection, or until you delete it or your account, whichever comes first.</P>
       <ul style={{paddingLeft:20,marginBottom:12}}>
-        <Li>Your account data, sessions and results are kept until you delete them or your account.</Li>
+        <Li>Five years after you register, your account is deleted automatically together with all its data: profile, sessions, results, security logs and uploaded files.</Li>
+        <Li>Security log entries are deleted five years after they were recorded.</Li>
         <Li>Uploaded project files are deleted automatically 90 days after they were last uploaded or used in a test run. Deleting a session deletes its files right away.</Li>
-        <Li>Deleting your account permanently deletes your account, sessions, results, security logs and uploaded files.</Li>
+        <Li>Deleting your account permanently deletes your account, sessions, results, security logs and uploaded files right away.</Li>
       </ul>
 
       <H>6. Your Rights</H>
@@ -162,7 +164,7 @@ export function TermsContent() {
       <P>IMPT is an academic prototype. NovaSoft and FEU Institute of Technology provide it "as is", without warranties of any kind. We are not liable for any loss, damage, or missed deadlines resulting from unavailability, incorrect results, or data loss. Do not use IMPT as the sole quality gate for production software releases.</P>
 
       <H>9. Account Termination</H>
-      <P>We may suspend or terminate accounts that violate these Terms, abuse system resources, or engage in prohibited activities. You can delete your account at any time in <strong>My Profile → Danger Zone → Delete Account</strong>.</P>
+      <P>We may suspend or terminate accounts that violate these Terms, abuse system resources, or engage in prohibited activities. You can delete your account at any time in <strong>My Profile → Danger Zone → Delete Account</strong>. Accounts are also deleted automatically, with all their data, five (5) years after registration, as described in the Privacy Policy.</P>
 
       <H>10. Governing Law</H>
       <P>These Terms are governed by the laws of the Republic of the Philippines. Any disputes are subject to the jurisdiction of Philippine courts.</P>

@@ -5,6 +5,10 @@ NFR081  Uploaded project files are deleted FILE_RETENTION_DAYS (default 90) afte
         from Celery beat (see beat_schedule in worker/celery_app.py).
 FR132   Deleting an account deletes the account's uploaded files; deleting a
         session deletes that session's files.
+RA 10173  Personal data is kept for at most DATA_RETENTION_YEARS (default 5) from
+        collection: accounts are deleted with all their data that long after
+        registration, and security logs that long after they were recorded.
+        Runs daily at 03:30 UTC (enforce_data_retention).
 
 Uploads live at <UPLOAD_DIR>/<user_id>/<session_id>/source. The sandbox runs PIT
 as root, so build output inside an upload (target/, reports/) belongs to root and
@@ -160,6 +164,63 @@ def cleanup_old_files(retention_days: Optional[int] = None) -> dict:
     return {"deleted_session_uploads": removed_sessions, "deleted_sandbox_dirs": removed_tmp}
 
 
+def _years_before(when, years: int):
+    try:
+        return when.replace(year=when.year - years)
+    except ValueError:  # 29 February
+        return when.replace(year=when.year - years, day=28)
+
+
+def enforce_data_retention(years: Optional[int] = None) -> dict:
+    """Delete personal data older than the retention period (default 5 years).
+
+    - Accounts registered more than `years` ago are deleted with all their data:
+      profile, sessions, jobs and results, saved profiles, tokens, security logs
+      and uploaded files. Administrator accounts run the system and are kept.
+    - Security log entries recorded more than `years` ago are deleted, including
+      ones not linked to an account (for example, failed sign-ins).
+    """
+    from datetime import datetime
+    import sqlalchemy as sa
+    from sqlalchemy.orm import Session
+    from config.settings import get_settings
+    from db.models.orm_models import AuditLog, SavedProfile, User
+
+    s = get_settings()
+    years = years if years is not None else s.DATA_RETENTION_YEARS
+    cutoff = _years_before(datetime.utcnow(), years)
+    removed_users: List[str] = []
+    removed_logs = 0
+
+    engine = sa.create_engine(s.DATABASE_URL_SYNC, pool_pre_ping=True)
+    try:
+        with Session(engine) as db:
+            expired = db.scalars(
+                sa.select(User).where(User.created_at < cutoff, User.role != "admin")
+            ).all()
+            for user in expired:
+                uid = user.id
+                # Not linked from User in the ORM, so remove explicitly
+                db.execute(sa.delete(SavedProfile).where(SavedProfile.owner_id == uid))
+                # ORM cascades: tokens, sessions -> jobs -> mutant records, audit logs
+                db.delete(user)
+                db.commit()
+                removed_users.append(uid)
+            res = db.execute(sa.delete(AuditLog).where(AuditLog.created_at < cutoff))
+            removed_logs = res.rowcount or 0
+            db.commit()
+    finally:
+        engine.dispose()
+
+    for uid in removed_users:
+        delete_user_files(uid)
+
+    log.info("enforce_data_retention: cutoff %s, deleted %d accounts and %d old log entries",
+             cutoff.date(), len(removed_users), removed_logs)
+    return {"cutoff": cutoff.isoformat(), "deleted_accounts": len(removed_users),
+            "deleted_log_entries": removed_logs}
+
+
 # ── Celery registration ──────────────────────────────────────────────────────
 try:
     from worker.celery_app import celery_app, CELERY_AVAILABLE
@@ -170,6 +231,7 @@ if celery_app is not None and CELERY_AVAILABLE:
     celery_app.task(name="worker.cleanup.cleanup_old_files")(cleanup_old_files)
     celery_app.task(name="worker.cleanup.delete_user_files")(delete_user_files)
     celery_app.task(name="worker.cleanup.delete_session_files")(delete_session_files)
+    celery_app.task(name="worker.cleanup.enforce_data_retention")(enforce_data_retention)
 
 
 def run_in_background(name: str, *args) -> None:

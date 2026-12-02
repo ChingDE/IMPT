@@ -39,12 +39,17 @@ try:
         # longest possible job so long tasks are never redelivered mid-run.
         broker_transport_options={"visibility_timeout": 86400},
         result_backend_transport_options={"visibility_timeout": 86400},
-        # NFR081: delete uploads past their retention period (worker/cleanup.py).
+        # NFR081 and the five-year data retention (worker/cleanup.py).
         # Declared here so the beat container schedules it without importing tasks.
         beat_schedule={
             "daily-file-cleanup": {
                 "task": "worker.cleanup.cleanup_old_files",
                 "schedule": crontab(hour=3, minute=0),
+            },
+            # Five-year personal data retention (worker/cleanup.py)
+            "daily-data-retention": {
+                "task": "worker.cleanup.enforce_data_retention",
+                "schedule": crontab(hour=3, minute=30),
             },
         },
     )

@@ -77,8 +77,11 @@ class Settings:
     MAX_UPLOAD_MB: int = int(os.getenv("MAX_UPLOAD_MB", "50"))
     MAX_UPLOAD_BYTES: int = MAX_UPLOAD_MB * 1024 * 1024
 
-    # ── File retention ─────────────────────────────────────────────────
+    # ── Retention (Privacy Policy §5) ───────────────────────────────────
+    # Uploaded project files: days after they were last uploaded or tested
     FILE_RETENTION_DAYS: int = int(os.getenv("FILE_RETENTION_DAYS", "90"))
+    # Personal data: years from collection (RA 10173 compliance, per the manuscript)
+    DATA_RETENTION_YEARS: int = int(os.getenv("DATA_RETENTION_YEARS", "5"))
 
     # ── CORS ───────────────────────────────────────────────────────────
     ALLOWED_ORIGINS: list = [
