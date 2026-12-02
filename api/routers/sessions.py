@@ -233,10 +233,7 @@ async def delete_session(
 
     name = session.name
 
-    # Remove uploaded files
-    if session.upload_path and Path(session.upload_path).exists():
-        shutil.rmtree(session.upload_path, ignore_errors=True)
-
+    owner_id = session.owner_id
     await repo.delete(session)
 
     await audit_repo.log(
@@ -245,6 +242,9 @@ async def delete_session(
         user_id=current_user.id, ip_address=_ip(request),
     )
     await db.commit()
+    # Uploaded files, including root-owned build output (worker/cleanup.py)
+    from worker.cleanup import run_in_background
+    run_in_background("delete_session_files", owner_id, session_id)
     return MessageOut(message="Session deleted successfully.")
 
 

@@ -11,6 +11,7 @@ def _is_tls(url: str) -> bool:
 
 try:
     from celery import Celery
+    from celery.schedules import crontab
     from config.settings import get_settings
 
     s = get_settings()
@@ -18,7 +19,7 @@ try:
         "impt",
         broker=s.CELERY_BROKER_URL,
         backend=s.CELERY_RESULT_BACKEND,
-        include=["worker.tasks"],
+        include=["worker.tasks", "worker.cleanup"],
     )
     celery_app.conf.update(
         task_serializer="json",
@@ -38,6 +39,14 @@ try:
         # longest possible job so long tasks are never redelivered mid-run.
         broker_transport_options={"visibility_timeout": 86400},
         result_backend_transport_options={"visibility_timeout": 86400},
+        # NFR081: delete uploads past their retention period (worker/cleanup.py).
+        # Declared here so the beat container schedules it without importing tasks.
+        beat_schedule={
+            "daily-file-cleanup": {
+                "task": "worker.cleanup.cleanup_old_files",
+                "schedule": crontab(hour=3, minute=0),
+            },
+        },
     )
     if _is_tls(s.CELERY_BROKER_URL):
         celery_app.conf.update(

@@ -85,6 +85,11 @@ async def delete_account(
 ):
     """FR132, NFR074: Delete account and all associated data."""
     repo = UserRepository(db)
+    user_id = current_user.id
     await repo.delete(current_user)
     await db.commit()
+    # Uploaded project files: deleted by the worker, which can also remove the
+    # root-owned build output test runs leave behind (worker/cleanup.py).
+    from worker.cleanup import run_in_background
+    run_in_background("delete_user_files", user_id)
     return MessageOut(message="Your account and all associated data have been permanently deleted.")
