@@ -120,11 +120,19 @@ export default function Results() {
     ? Math.round((1 - primaryTimeSec / exhaustiveTimeSec) * 100)
     : (primaryJob?.time_saved_pct ?? 0);
 
-  // Correlation: real Pearson not computable without per-mutant exhaustive results,
-  // so we use the primary job's Wilson CI estimated_score as proxy correlation indicator
+  // Correlation = 1 − |IMPT score − exhaustive score| / exhaustive score.
+  // Ground truth: computed from the real exhaustive score. Otherwise: computed by
+  // the API from the 95% Wilson interval of the exhaustive score (Algorithm 4),
+  // shown with its range over that interval.
+  const estCorr = primaryJob?.estimated_correlation;
+  const estLow  = primaryJob?.estimated_correlation_low;
+  const estHigh = primaryJob?.estimated_correlation_high;
+  const hasEstCorr = !hasGroundTruth && estCorr != null;
+  const corrRange = hasEstCorr && estLow != null && estHigh != null
+    ? `95% CI ${estLow.toFixed(2)}–${estHigh.toFixed(2)}` : '';
   const correlation = hasGroundTruth && primaryJob?.real_correlation != null
     ? primaryJob.real_correlation.toFixed(3)
-    : (primaryJob?.estimated_score > 0 ? '≥0.95 (est.)' : '—');
+    : (hasEstCorr ? `${estCorr.toFixed(2)} (est.)` : '—');
 
   const opStats = primaryJob?.operator_stats || {};
 
@@ -190,7 +198,7 @@ td{padding:6px 12px;border-bottom:1px solid #e5e7eb}footer{margin-top:40px;font-
   <div class="stat"><div class="stat-val">${exhScore}%</div><div class="stat-lbl">Exhaustive Score (${baselineLabel})</div></div>
   <div class="stat"><div class="stat-val">${timeSavedPct.toFixed(1)}%</div><div class="stat-lbl">Time Saved</div></div>
   <div class="stat"><div class="stat-val">${Math.round(primaryJob?.execution_time_seconds||0)}s</div><div class="stat-lbl">Execution Time</div></div>
-  <div class="stat"><div class="stat-val">${String(correlation)}</div><div class="stat-lbl">Correlation (${baselineLabel})</div></div>
+  <div class="stat"><div class="stat-val">${String(correlation)}</div><div class="stat-lbl">Correlation (${baselineLabel})${corrRange ? `<br>${corrRange}` : ''}</div></div>
 </div>
 <h2 style="color:#374151;font-size:16px;margin-top:32px">Mutant Records (${mutants.length})</h2>
 <table><thead><tr><th>Operator</th><th>File</th><th>Line</th><th>Status</th><th>Priority Score</th></tr></thead>
@@ -210,7 +218,8 @@ td{padding:6px 12px;border-bottom:1px solid #e5e7eb}footer{margin-top:40px;font-
       results: { mutation_score:primaryJob?.mutation_score, executed_mutants:primaryJob?.executed_mutants,
                  total_mutants:primaryJob?.total_mutants, killed_mutants:primaryJob?.killed_mutants,
                  execution_time_seconds:primaryJob?.execution_time_seconds, time_saved_pct:timeSavedPct,
-                 exhaustive_score:baselineScore, exhaustive_label:baselineLabel, correlation },
+                 exhaustive_score:baselineScore, exhaustive_label:baselineLabel, correlation,
+                 correlation_ci: hasEstCorr ? { level:0.95, low:estLow, high:estHigh } : null },
       mutants: mutants.map(m=>({mutant_hash:m.mutant_hash,operator:m.operator,file:m.file,line:m.line,
                                 status:m.status,priority_score:m.priority_score,execution_time:m.execution_time,
                                 killing_test:m.killing_test||null,original_code:m.original_code,
@@ -300,11 +309,12 @@ td{padding:6px 12px;border-bottom:1px solid #e5e7eb}footer{margin-top:40px;font-
                   })(),
                   c:'var(--green)'},
                 {l:`Exhaustive Score (${baselineLabel})`, v:`${((baselineScore||0)*100).toFixed(1)}%`, c:baselineColor},
-                {l:`Correlation (${baselineLabel})`, v: hasGroundTruth && typeof correlation === 'number' ? correlation.toFixed(2) : String(correlation), c: hasGroundTruth?'var(--green)':'var(--amber)'},
-              ].map(({l,v,c})=>(
+                {l:`Correlation (${baselineLabel})`, v: String(correlation), sub: corrRange, c: hasGroundTruth?'var(--green)':'var(--amber)'},
+              ].map(({l,v,c,sub})=>(
                 <div key={l} className="stat-card" style={{textAlign:'center'}}>
                   <div className="stat-label">{l}</div>
                   <div className="stat-value" style={{fontSize:18,color:c}}>{v}</div>
+                  {sub && <div style={{fontSize:11,color:'var(--gray-500)',marginTop:2}}>{sub}</div>}
                 </div>
               ))}
             </div>
@@ -356,7 +366,9 @@ td{padding:6px 12px;border-bottom:1px solid #e5e7eb}footer{margin-top:40px;font-
                          ['Moderate','var(--red)'],
                   what: hasGroundTruth
                     ? `IMPT's results are ${(parseFloat(correlation)*100).toFixed(0)}% similar to running ALL ${primaryJob?.total_mutants||0} mutants. It found most of the same bugs exhaustive testing would, at a fraction of the cost.`
-                    : `Estimated correlation based on Wilson confidence interval. Run with Exhaustive Baseline enabled for ground-truth correlation.`,
+                    : (hasEstCorr
+                        ? `Estimated from the 95% Wilson confidence interval for the exhaustive score (${((primaryJob?.ci_lower||0)*100).toFixed(1)}%–${((primaryJob?.ci_upper||0)*100).toFixed(1)}%). At the interval's centre, IMPT's score is ${(estCorr*100).toFixed(0)}% in agreement with the exhaustive score; across the whole interval, agreement ranges from ${estLow.toFixed(2)} to ${estHigh.toFixed(2)}. Run with Exhaustive Baseline enabled for ground-truth correlation.`
+                        : `Not enough data for an estimate. Run with Exhaustive Baseline enabled for ground-truth correlation.`),
                   industry: '≥0.95: High confidence · 0.90–0.94: Good · 0.85–0.89: Moderate · <0.85: Low',
                 },
                 {

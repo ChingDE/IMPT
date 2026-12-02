@@ -348,6 +348,16 @@ async def compare_strategies(
     else:
         real_correlation = None
 
+    # Without an exhaustive baseline: the same measure, with the exhaustive score
+    # estimated by the Wilson interval (Algorithm 4), plus its range over that interval
+    est_corr = None
+    if not has_ground_truth and primary_job:
+        from impt.algorithms.extrapolation import estimate_correlation
+        est_corr = estimate_correlation(
+            primary_score, primary_job.estimated_score or 0,
+            primary_job.ci_lower or 0, primary_job.ci_upper or 0,
+        )
+
     result = {}
     for job in jobs:
         is_primary    = job.strategy != "exhaustive"
@@ -379,8 +389,11 @@ async def compare_strategies(
             "real_correlation":       real_correlation if is_primary else None,
             "ground_truth":           has_ground_truth,
             "exhaustive_score":       exhaustive_score if is_primary else (job.mutation_score or 0),
-            # Legacy field name
-            "estimated_correlation":  round(job.estimated_score or 0, 3),
+            # Estimated correlation (no ground truth): value and its range over
+            # the 95% Wilson interval of the exhaustive score
+            "estimated_correlation":      est_corr[0] if (is_primary and est_corr) else None,
+            "estimated_correlation_low":  est_corr[1] if (is_primary and est_corr) else None,
+            "estimated_correlation_high": est_corr[2] if (is_primary and est_corr) else None,
             "operator_stats":         {},
         }
 
