@@ -25,6 +25,9 @@ pydantic[email]==2.10.4
 # ── Task queue ─────────────────────────────────────────────────────
 celery[redis]==5.4.0
 redis==5.2.1
+# kombu (installed by celery) imports packaging in its Redis transport but
+# does not install it when redis is pinned below 6.4, so the worker failed to start.
+packaging>=24.0
 
 # ── Email — Resend (3,000 emails/month free) ──────────────────────
 resend==2.6.0
