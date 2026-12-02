@@ -8,7 +8,7 @@ uploads/
 htmlcov/
 celerybeat-schedule
 celerybeat.pid
-frontend/src/node_modules/
+node_modules/
 frontend/dist/
 *.egg-info/
 .venv/
@@ -21,6 +21,5 @@ IMPT_Chapter4_Data.json
 nohup.out
 FETCH_HEAD
 *.log
-
 *.env
 impt_uploads.tgz
